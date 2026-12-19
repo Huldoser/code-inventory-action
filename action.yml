@@ -1,0 +1,169 @@
+name: Code changes by code-inventory
+description: Static change impact, architecture boundaries, module cycles, dependency audit, and SARIF for pull requests without running project code.
+author: Andrey Rychkov
+branding:
+  icon: layers
+  color: blue
+
+inputs:
+  mode:
+    description: Execution mode ("scan" for pull_request, "comment" for workflow_run, or "scan-and-comment" for a single workflow without untrusted forks).
+    required: false
+    default: 'scan'
+  directory:
+    description: Subdirectory to scan.
+    required: false
+    default: '.'
+  base-ref:
+    description: Base Git revision for --changed-since (optional; auto-resolved from pull_request.base.sha or GITHUB_BASE_REF when omitted).
+    required: false
+    default: ''
+  head-ref:
+    description: Head Git revision for commit-range --changed-since base...head (optional; auto-resolved from pull_request.head.sha or compares against checkout).
+    required: false
+    default: ''
+  config:
+    description: Optional path to a code-inventory.json configuration file.
+    required: false
+    default: ''
+  no-config:
+    description: Ignore any code-inventory.json in the scanned directory ("true" or "false").
+    required: false
+    default: 'false'
+  skip-typecheck:
+    description: Skip TypeScript type checking during scan ("true" or "false").
+    required: false
+    default: 'false'
+  check-boundaries:
+    description: Run architecture boundary checks configured in code-inventory.json ("true" or "false").
+    required: false
+    default: 'false'
+  check-cycles:
+    description: Run module cycle detection ("true" or "false").
+    required: false
+    default: 'false'
+  check-deps:
+    description: Run static package dependency audit ("true" or "false").
+    required: false
+    default: 'false'
+  boundaries-baseline:
+    description: Optional path to a saved boundary-report JSON baseline.
+    required: false
+    default: ''
+  cycles-baseline:
+    description: Optional path to a saved module-cycles JSON baseline.
+    required: false
+    default: ''
+  deps-baseline:
+    description: Optional path to a saved dependency-audit JSON baseline.
+    required: false
+    default: ''
+  sarif:
+    description: Write a merged deterministic SARIF 2.1.0 log to <report-dir>/code-inventory.sarif ("true" or "false").
+    required: false
+    default: 'true'
+  fail-on:
+    description: Optional comma-separated list of gates to fail the step on (partial, boundaries, cycles, unlisted-deps, dev-in-production, or any).
+    required: false
+    default: ''
+  code-inventory-version:
+    description: Pinned code-inventory npm version installed into runner.temp when CODE_INVENTORY_BIN is unset.
+    required: false
+    default: '0.10.0'
+  github-token:
+    description: GitHub token for comment and scan-and-comment modes.
+    required: false
+    default: ${{ github.token }}
+  artifact-name:
+    description: Artifact name shared between scan and comment modes.
+    required: false
+    default: 'code-inventory-report'
+  timeout-minutes:
+    description: Scan timeout in minutes.
+    required: false
+    default: '10'
+
+outputs:
+  completeness:
+    description: Analysis completeness ("complete" or "partial").
+    value: ${{ steps.run.outputs.completeness }}
+  changed-symbols:
+    description: Number of changed declarations reported by --changed-since.
+    value: ${{ steps.run.outputs.changed-symbols }}
+  candidate-tests:
+    description: Number of unique candidate test files affected by changed declarations.
+    value: ${{ steps.run.outputs.candidate-tests }}
+  boundary-violations:
+    description: Number of boundary violations found.
+    value: ${{ steps.run.outputs.boundary-violations }}
+  cycles:
+    description: Number of module cycles found.
+    value: ${{ steps.run.outputs.cycles }}
+  unlisted-deps:
+    description: Number of unlisted external dependencies found.
+    value: ${{ steps.run.outputs.unlisted-deps }}
+  dev-in-production:
+    description: Number of devDependencies imported at runtime from production-scoped code.
+    value: ${{ steps.run.outputs.dev-in-production }}
+  report-dir:
+    description: Path to the directory holding report.json, comment.md, and optional code-inventory.sarif.
+    value: ${{ steps.run.outputs.report-dir }}
+  sarif-file:
+    description: Path to code-inventory.sarif when generated, or an empty string.
+    value: ${{ steps.run.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check Node.js version
+      shell: bash
+      run: |
+        node -e '
+          const [maj, min] = process.versions.node.split(".").map(Number);
+          if (maj < 22 || (maj === 22 && min < 12)) {
+            console.error(`code-inventory-action requires Node.js >= 22.12 (found ${process.versions.node}). Add actions/setup-node with node-version: 22 or newer.`);
+            process.exit(1);
+          }
+        '
+
+    - name: Install code-inventory CLI
+      id: install
+      if: ${{ (inputs.mode == 'scan' || inputs.mode == 'scan-and-comment') && env.CODE_INVENTORY_BIN == '' }}
+      shell: bash
+      env:
+        CODE_INVENTORY_VERSION: ${{ inputs.code-inventory-version }}
+        CLI_DIR: ${{ runner.temp }}/code-inventory-cli
+      run: |
+        if [[ ! "$CODE_INVENTORY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+          echo "::error::Invalid code-inventory-version: expected an exact pinned version (e.g. 0.10.0)." >&2
+          exit 1
+        fi
+        mkdir -p "$CLI_DIR"
+        npm install --prefix "$CLI_DIR" --ignore-scripts --no-audit --no-fund --no-save "code-inventory@${CODE_INVENTORY_VERSION}"
+        echo "bin=$CLI_DIR/node_modules/code-inventory/dist/cli.js" >> "$GITHUB_OUTPUT"
+
+    - name: Run code-inventory-action
+      id: run
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_NO_CONFIG: ${{ inputs.no-config }}
+        INPUT_SKIP_TYPECHECK: ${{ inputs.skip-typecheck }}
+        INPUT_CHECK_BOUNDARIES: ${{ inputs.check-boundaries }}
+        INPUT_CHECK_CYCLES: ${{ inputs.check-cycles }}
+        INPUT_CHECK_DEPS: ${{ inputs.check-deps }}
+        INPUT_BOUNDARIES_BASELINE: ${{ inputs.boundaries-baseline }}
+        INPUT_CYCLES_BASELINE: ${{ inputs.cycles-baseline }}
+        INPUT_DEPS_BASELINE: ${{ inputs.deps-baseline }}
+        INPUT_SARIF: ${{ inputs.sarif }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CODE_INVENTORY_VERSION: ${{ inputs.code-inventory-version }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        INPUT_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        CODE_INVENTORY_BIN: ${{ env.CODE_INVENTORY_BIN || steps.install.outputs.bin }}
+      run: node "$GITHUB_ACTION_PATH/dist/bin.js"
