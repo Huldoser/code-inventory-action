@@ -55,7 +55,6 @@ export function parseInputs(env) {
         depsBaseline: (env.INPUT_DEPS_BASELINE ?? '').trim(),
         sarif: parseBooleanInput(env.INPUT_SARIF, true, 'sarif'),
         failOn: parseFailOn(env.INPUT_FAIL_ON),
-        codeInventoryVersion: (env.INPUT_CODE_INVENTORY_VERSION ?? '').trim() || '0.10.0',
         githubToken: (env.INPUT_GITHUB_TOKEN ?? '').trim(),
         artifactName: (env.INPUT_ARTIFACT_NAME ?? '').trim() || 'code-inventory-report',
         timeoutMinutes: parseTimeoutMinutes(env.INPUT_TIMEOUT_MINUTES),
@@ -98,7 +97,7 @@ export async function runAction(env, options = {}) {
         return { mode: inputs.mode, commented: !outcome.skipped, failed: false };
     }
     const report = runScan(inputs, {
-        codeInventoryBin: (env.CODE_INVENTORY_BIN ?? '').trim(),
+        ...(env.CODE_INVENTORY_BIN?.trim() ? { codeInventoryBin: env.CODE_INVENTORY_BIN.trim() } : {}),
         reportDir: resolveReportDir(env),
         ...(env.GITHUB_EVENT_PATH?.trim() ? { eventPath: env.GITHUB_EVENT_PATH.trim() } : {}),
         ...(env.GITHUB_BASE_REF?.trim() ? { githubBaseRef: env.GITHUB_BASE_REF.trim() } : {}),
@@ -145,4 +144,4 @@ export async function runAction(env, options = {}) {
 export { MAX_COMMENT_LENGTH, STICKY_MARKER, VALID_FAIL_GATES, ensureStickyMarker, escapeMarkdown, evaluateFailOn, parseFailOn, renderCommentMarkdown, runComment, truncateComment, } from "./comment.js";
 export { downloadArtifactFiles, extractZipEntries, parseRepository, readGitHubEvent, upsertStickyComment, writeGitHubOutputs, writeGitHubSummary, } from "./github.js";
 export { mergeSarifLogs } from "./sarif.js";
-export { runScan } from "./scan.js";
+export { resolveCodeInventoryBin, runScan } from "./scan.js";

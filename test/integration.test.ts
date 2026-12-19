@@ -213,7 +213,7 @@ describe('end-to-end scan mode via dist/bin.js', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        CODE_INVENTORY_BIN: CODE_INVENTORY_CLI,
+        CODE_INVENTORY_BIN: '',
         REPORT_DIR: reportDir,
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_OUTPUT: outputFile,
@@ -374,7 +374,7 @@ describe('end-to-end scan mode via dist/bin.js', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        CODE_INVENTORY_BIN: CODE_INVENTORY_CLI,
+        CODE_INVENTORY_BIN: '',
         REPORT_DIR: reportDir,
         INPUT_MODE: 'scan',
         INPUT_DIRECTORY: '.',

@@ -29,7 +29,6 @@ export interface ActionInputs {
   depsBaseline: string;
   sarif: boolean;
   failOn: FailGate[];
-  codeInventoryVersion: string;
   githubToken: string;
   artifactName: string;
   timeoutMinutes: number;
@@ -96,7 +95,6 @@ export function parseInputs(env: Readonly<Record<string, string | undefined>>): 
     depsBaseline: (env.INPUT_DEPS_BASELINE ?? '').trim(),
     sarif: parseBooleanInput(env.INPUT_SARIF, true, 'sarif'),
     failOn: parseFailOn(env.INPUT_FAIL_ON),
-    codeInventoryVersion: (env.INPUT_CODE_INVENTORY_VERSION ?? '').trim() || '0.10.0',
     githubToken: (env.INPUT_GITHUB_TOKEN ?? '').trim(),
     artifactName: (env.INPUT_ARTIFACT_NAME ?? '').trim() || 'code-inventory-report',
     timeoutMinutes: parseTimeoutMinutes(env.INPUT_TIMEOUT_MINUTES),
@@ -144,7 +142,7 @@ export async function runAction(
   }
 
   const report = runScan(inputs, {
-    codeInventoryBin: (env.CODE_INVENTORY_BIN ?? '').trim(),
+    ...(env.CODE_INVENTORY_BIN?.trim() ? { codeInventoryBin: env.CODE_INVENTORY_BIN.trim() } : {}),
     reportDir: resolveReportDir(env),
     ...(env.GITHUB_EVENT_PATH?.trim() ? { eventPath: env.GITHUB_EVENT_PATH.trim() } : {}),
     ...(env.GITHUB_BASE_REF?.trim() ? { githubBaseRef: env.GITHUB_BASE_REF.trim() } : {}),
@@ -237,5 +235,5 @@ export type {
 } from './github.ts';
 export { mergeSarifLogs } from './sarif.ts';
 export type { SarifLocation, SarifLog, SarifResult, SarifRule, SarifRun } from './sarif.ts';
-export { runScan } from './scan.ts';
+export { resolveCodeInventoryBin, runScan } from './scan.ts';
 export type { ScanEnvironment, ScanInputs } from './scan.ts';

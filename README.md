@@ -6,13 +6,15 @@ output for GitHub Code Scanning—without executing scanned project code.
 
 ## Highlights
 
-- **No project code execution**: scans JavaScript and TypeScript statically via `code-inventory` (installed into
-  `runner.temp` with `--ignore-scripts`) and reads Git diffs without running project build/test scripts.
+- **No project code execution**: scans JavaScript and TypeScript statically via the lockfile-pinned `code-inventory`
+  CLI (installed with `npm ci --omit=dev --ignore-scripts`) and reads Git diffs without running project build/test
+  scripts.
 - **Single-pass scan**: runs `code-inventory` once into an internal snapshot and runs fast `--from` queries for change
   impact, boundaries, cycles, dependency audit, and SARIF.
 - **Fork-safe by default**: supports split `scan` (`pull_request`, read-only) + `comment` (`workflow_run`, sticky PR
   comment) workflows so untrusted fork PRs never receive write tokens.
-- **Zero runtime npm dependencies**: `dist/bin.js` uses only Node.js 22.12+ built-ins.
+- **Zero-dependency action entrypoint**: `dist/bin.js` uses only Node.js 22.12+ built-ins; only the lockfile-pinned
+  `code-inventory` CLI is installed in scan modes.
 - **Informational by default**: `fail-on` is empty until you opt into specific gates (`partial`, `boundaries`,
   `cycles`, `unlisted-deps`, `dev-in-production`, or `any`).
 
@@ -147,27 +149,26 @@ jobs:
 
 ## Inputs
 
-| Input                    | Default                   | Description                                                                                                       |
-| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `mode`                   | `'scan'`                  | `'scan'` (PR artifact), `'comment'` (`workflow_run` PR comment), or `'scan-and-comment'` (single workflow).       |
-| `directory`              | `'.'`                     | Subdirectory to scan.                                                                                             |
-| `base-ref`               | `''`                      | Base Git revision for `--changed-since`. Auto-resolved from `pull_request.base.sha` or `GITHUB_BASE_REF`.         |
-| `head-ref`               | `''`                      | Head Git revision for `base...head`. Auto-resolved from `pull_request.head.sha` or compares against checkout.     |
-| `config`                 | `''`                      | Optional path to `code-inventory.json`.                                                                           |
-| `no-config`              | `'false'`                 | Ignore any `code-inventory.json` in `directory`.                                                                  |
-| `skip-typecheck`         | `'false'`                 | Skip TypeScript type checking during scan.                                                                        |
-| `check-boundaries`       | `'false'`                 | Run architecture boundary checks configured in `code-inventory.json`.                                             |
-| `check-cycles`           | `'false'`                 | Run module cycle detection.                                                                                       |
-| `check-deps`             | `'false'`                 | Run static package dependency audit.                                                                              |
-| `boundaries-baseline`    | `''`                      | Optional path to a saved `boundary-report` JSON baseline.                                                         |
-| `cycles-baseline`        | `''`                      | Optional path to a saved `module-cycles` JSON baseline.                                                           |
-| `deps-baseline`          | `''`                      | Optional path to a saved `dependency-audit` JSON baseline.                                                        |
-| `sarif`                  | `'true'`                  | Write merged deterministic SARIF 2.1.0 log to `<report-dir>/code-inventory.sarif`.                                |
-| `fail-on`                | `''`                      | Comma-separated gates to fail on: `partial`, `boundaries`, `cycles`, `unlisted-deps`, `dev-in-production`, `any`. |
-| `code-inventory-version` | `'0.10.0'`                | Pinned `code-inventory` npm version installed when `CODE_INVENTORY_BIN` is unset.                                 |
-| `github-token`           | `${{ github.token }}`     | GitHub token for `comment` and `scan-and-comment` modes.                                                          |
-| `artifact-name`          | `'code-inventory-report'` | Artifact name shared between `scan` and `comment` modes.                                                          |
-| `timeout-minutes`        | `'10'`                    | Timeout in minutes for each `code-inventory` CLI invocation.                                                      |
+| Input                 | Default                   | Description                                                                                                       |
+| --------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `mode`                | `'scan'`                  | `'scan'` (PR artifact), `'comment'` (`workflow_run` PR comment), or `'scan-and-comment'` (single workflow).       |
+| `directory`           | `'.'`                     | Subdirectory to scan.                                                                                             |
+| `base-ref`            | `''`                      | Base Git revision for `--changed-since`. Auto-resolved from `pull_request.base.sha` or `GITHUB_BASE_REF`.         |
+| `head-ref`            | `''`                      | Head Git revision for `base...head`. Auto-resolved from `pull_request.head.sha` or compares against checkout.     |
+| `config`              | `''`                      | Optional path to `code-inventory.json`.                                                                           |
+| `no-config`           | `'false'`                 | Ignore any `code-inventory.json` in `directory`.                                                                  |
+| `skip-typecheck`      | `'false'`                 | Skip TypeScript type checking during scan.                                                                        |
+| `check-boundaries`    | `'false'`                 | Run architecture boundary checks configured in `code-inventory.json`.                                             |
+| `check-cycles`        | `'false'`                 | Run module cycle detection.                                                                                       |
+| `check-deps`          | `'false'`                 | Run static package dependency audit.                                                                              |
+| `boundaries-baseline` | `''`                      | Optional path to a saved `boundary-report` JSON baseline.                                                         |
+| `cycles-baseline`     | `''`                      | Optional path to a saved `module-cycles` JSON baseline.                                                           |
+| `deps-baseline`       | `''`                      | Optional path to a saved `dependency-audit` JSON baseline.                                                        |
+| `sarif`               | `'true'`                  | Write merged deterministic SARIF 2.1.0 log to `<report-dir>/code-inventory.sarif`.                                |
+| `fail-on`             | `''`                      | Comma-separated gates to fail on: `partial`, `boundaries`, `cycles`, `unlisted-deps`, `dev-in-production`, `any`. |
+| `github-token`        | `${{ github.token }}`     | GitHub token for `comment` and `scan-and-comment` modes.                                                          |
+| `artifact-name`       | `'code-inventory-report'` | Artifact name shared between `scan` and `comment` modes.                                                          |
+| `timeout-minutes`     | `'10'`                    | Timeout in minutes for each `code-inventory` CLI invocation.                                                      |
 
 ## Outputs
 

@@ -24,13 +24,13 @@ No dependency needs an install script, so installs skip them.
 | `npm run format:check` | Checks formatting without modifying files. `npx prettier --write <files>` formats. |
 | `npx changeset`        | Writes a changeset for user-facing changes.                                        |
 
-## Runtime dependencies
+## Dependencies
 
-`code-inventory-action` intentionally ships with **zero runtime npm dependencies**. Keep `src/` restricted to Node.js
-22+ built-ins so `dist/` stays small, auditable, and fast to start on GitHub runners.
+Keep `src/` restricted to Node.js 22+ built-ins so `dist/` stays small, auditable, and fast to start on GitHub runners.
+The sole entry in `dependencies` is the exact-pinned `code-inventory` CLI, which `action.yml` installs in scan modes
+using `npm ci --omit=dev --ignore-scripts` against `package-lock.json`.
 
-All development dependencies in `package.json` are pinned to exact versions and documented in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+All dependencies in `package.json` are pinned to exact versions and documented in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Committed `dist/`
 

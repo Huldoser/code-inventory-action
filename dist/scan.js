@@ -1,9 +1,27 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { evaluateFailOn, renderCommentMarkdown, } from "./comment.js";
 import { readGitHubEvent, writeGitHubOutputs, writeGitHubSummary } from "./github.js";
 import { mergeSarifLogs } from "./sarif.js";
+const require = createRequire(import.meta.url);
+/** Resolve the code-inventory CLI path from an explicit override or the locked dependency. */
+export function resolveCodeInventoryBin(override) {
+    const explicit = override?.trim();
+    if (explicit)
+        return explicit;
+    try {
+        const entryPath = require.resolve('code-inventory');
+        const cliPath = join(dirname(entryPath), 'cli.js');
+        if (existsSync(cliPath))
+            return cliPath;
+    }
+    catch {
+        // Fall through to descriptive error below.
+    }
+    throw new Error('Unable to locate the code-inventory CLI. Run `npm ci --omit=dev --ignore-scripts` in the action directory or set CODE_INVENTORY_BIN.');
+}
 function formatDiffNote(note) {
     switch (note.kind) {
         case 'deleted-file':
@@ -132,9 +150,7 @@ function prepareBoundaryConfig(directory, configPathInput, noConfig, scratchDir)
  * and write GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
  */
 export function runScan(inputs, env) {
-    if (!env.codeInventoryBin) {
-        throw new Error('CODE_INVENTORY_BIN is not set. Ensure code-inventory CLI is installed or set CODE_INVENTORY_BIN.');
-    }
+    const codeInventoryBin = resolveCodeInventoryBin(env.codeInventoryBin);
     const directory = inputs.directory || '.';
     const resolvedDir = resolve(directory);
     const reportDir = resolve(env.reportDir);
@@ -156,7 +172,7 @@ export function runScan(inputs, env) {
         if (inputs.skipTypecheck) {
             scanArgs.push('--skip-typecheck');
         }
-        runCodeInventory(env.codeInventoryBin, scanArgs, timeoutMs, true);
+        runCodeInventory(codeInventoryBin, scanArgs, timeoutMs, true);
         if (!existsSync(inventoryPath)) {
             throw new Error('code-inventory scan did not produce an inventory snapshot.');
         }
@@ -169,7 +185,7 @@ export function runScan(inputs, env) {
         let diffNotes = [];
         let candidateTestsCount = 0;
         if (rangeInfo.range) {
-            const changeOut = runCodeInventory(env.codeInventoryBin, [directory, '--from', inventoryPath, '--changed-since', rangeInfo.range, '--format', 'json'], timeoutMs, true);
+            const changeOut = runCodeInventory(codeInventoryBin, [directory, '--from', inventoryPath, '--changed-since', rangeInfo.range, '--format', 'json'], timeoutMs, true);
             const changeReport = JSON.parse(changeOut);
             const uniqueTests = new Set();
             changedSymbols = changeReport.changes.map((entry) => {
@@ -203,7 +219,7 @@ export function runScan(inputs, env) {
                 '--check-boundaries',
                 ...(inputs.boundariesBaseline ? ['--baseline', inputs.boundariesBaseline] : []),
             ];
-            const jsonOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
+            const jsonOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
             const boundaryReport = JSON.parse(jsonOut);
             boundaryViolations = boundaryReport.violations.map((v) => ({
                 rule: v.rule,
@@ -214,7 +230,7 @@ export function runScan(inputs, env) {
             }));
             boundariesSuppressed = boundaryReport.baseline?.suppressed;
             if (inputs.sarif) {
-                const sarifOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
+                const sarifOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
                 sarifLogs.push(JSON.parse(sarifOut));
             }
         }
@@ -229,12 +245,12 @@ export function runScan(inputs, env) {
                 '--cycles',
                 ...(inputs.cyclesBaseline ? ['--baseline', inputs.cyclesBaseline] : []),
             ];
-            const jsonOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
+            const jsonOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
             const cyclesReport = JSON.parse(jsonOut);
             cycles = cyclesReport.cycles.map((c) => ({ path: c.path }));
             cyclesSuppressed = cyclesReport.baseline?.suppressed;
             if (inputs.sarif) {
-                const sarifOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
+                const sarifOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
                 sarifLogs.push(JSON.parse(sarifOut));
             }
         }
@@ -251,7 +267,7 @@ export function runScan(inputs, env) {
                 '--deps',
                 ...(inputs.depsBaseline ? ['--baseline', inputs.depsBaseline] : []),
             ];
-            const jsonOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
+            const jsonOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'json'], timeoutMs, true);
             const depsReport = JSON.parse(jsonOut);
             depsSuppressed = depsReport.baseline?.suppressed;
             for (const pkg of depsReport.packages) {
@@ -275,13 +291,13 @@ export function runScan(inputs, env) {
                 }
             }
             if (inputs.sarif) {
-                const sarifOut = runCodeInventory(env.codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
+                const sarifOut = runCodeInventory(codeInventoryBin, [...baseArgs, '--format', 'sarif'], timeoutMs, true);
                 sarifLogs.push(JSON.parse(sarifOut));
             }
         }
         // 5. Default inventory SARIF when sarif is enabled and no gate checks ran
         if (inputs.sarif && !inputs.checkBoundaries && !inputs.checkCycles && !inputs.checkDeps) {
-            const sarifOut = runCodeInventory(env.codeInventoryBin, [directory, '--from', inventoryPath, '--format', 'sarif'], timeoutMs, true);
+            const sarifOut = runCodeInventory(codeInventoryBin, [directory, '--from', inventoryPath, '--format', 'sarif'], timeoutMs, true);
             sarifLogs.push(JSON.parse(sarifOut));
         }
         let sarifFile = '';

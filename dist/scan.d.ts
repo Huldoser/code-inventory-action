@@ -17,13 +17,15 @@ export interface ScanInputs {
     timeoutMinutes: number;
 }
 export interface ScanEnvironment {
-    codeInventoryBin: string;
+    codeInventoryBin?: string;
     reportDir: string;
     eventPath?: string;
     githubBaseRef?: string;
     githubOutput?: string;
     githubStepSummary?: string;
 }
+/** Resolve the code-inventory CLI path from an explicit override or the locked dependency. */
+export declare function resolveCodeInventoryBin(override?: string): string;
 /**
  * Execute `scan` mode: run `code-inventory` once to produce a scratch `inventory.json`,
  * execute fast `--from` queries, merge SARIF 2.1.0 output, render report.json and comment.md,
