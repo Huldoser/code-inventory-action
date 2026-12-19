@@ -11,6 +11,7 @@ each runner OS/architecture receives its matching platform-native TypeScript 7 b
 
 | Package                                                       | License          | Source                                                                                                                            |
 | ------------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| code-inventory (integration test CLI)                         | MIT              | https://github.com/Huldoser/code-inventory                                                                                        |
 | typescript (and its platform-native binaries)                 | Apache-2.0       | https://github.com/microsoft/TypeScript                                                                                           |
 | @types/node                                                   | MIT              | https://github.com/DefinitelyTyped/DefinitelyTyped                                                                                |
 | undici-types (Node type dependency)                           | MIT              | https://github.com/nodejs/undici                                                                                                  |

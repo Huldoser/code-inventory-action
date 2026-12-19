@@ -1,12 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { STICKY_MARKER, type ActionReport, type SarifLog } from '../src/index.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const DIST_BIN = join(REPO_ROOT, 'dist', 'bin.js');
-const CODE_INVENTORY_CLI = resolve(REPO_ROOT, '..', 'code-inventory', 'dist', 'cli.js');
+const require = createRequire(import.meta.url);
+const CODE_INVENTORY_CLI = join(dirname(require.resolve('code-inventory')), 'cli.js');
 const SCRATCH_ROOT = join(REPO_ROOT, 'test', '.scratch');
 const tempDirs: string[] = [];
 
