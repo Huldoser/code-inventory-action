@@ -17,6 +17,7 @@ import {
   parseMode,
   parseTimeoutMinutes,
   renderCommentMarkdown,
+  resolveCodeInventoryBin,
   runComment,
   truncateComment,
   upsertStickyComment,
@@ -127,11 +128,18 @@ describe('input parsing', () => {
       depsBaseline: '',
       sarif: true,
       failOn: [],
-      codeInventoryVersion: '0.10.0',
       githubToken: '',
       artifactName: 'code-inventory-report',
       timeoutMinutes: 10,
     });
+  });
+
+  it('resolves the locked code-inventory CLI by default and honors an explicit override', () => {
+    const resolved = resolveCodeInventoryBin();
+    expect(resolved).toMatch(/node_modules[/\\]code-inventory[/\\]dist[/\\]cli\.js$/);
+    expect(existsSync(resolved)).toBe(true);
+    expect(resolveCodeInventoryBin('   ')).toBe(resolved);
+    expect(resolveCodeInventoryBin(' /custom/bin/code-inventory ')).toBe('/custom/bin/code-inventory');
   });
 
   it('validates booleans, modes, timeout-minutes, fail-on gates, and config conflicts', () => {
@@ -507,7 +515,9 @@ describe('action.yml and committed dist/ verification', () => {
     expect(actionYml).toContain('icon: layers');
     expect(actionYml).toContain('color: blue');
     expect(actionYml).toContain('using: composite');
-    expect(actionYml).toContain('--ignore-scripts');
+    expect(actionYml).toContain('npm ci --prefix "$ACTION_PATH" --omit=dev --ignore-scripts --no-audit --no-fund');
+    expect(actionYml).not.toContain('npm install');
+    expect(actionYml).not.toMatch(/^\s*code-inventory-version:/m);
 
     const expectedInputs = [
       'mode',
@@ -525,7 +535,6 @@ describe('action.yml and committed dist/ verification', () => {
       'deps-baseline',
       'sarif',
       'fail-on',
-      'code-inventory-version',
       'github-token',
       'artifact-name',
       'timeout-minutes',

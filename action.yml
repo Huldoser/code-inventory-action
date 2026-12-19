@@ -66,10 +66,6 @@ inputs:
     description: Optional comma-separated list of gates to fail the step on (partial, boundaries, cycles, unlisted-deps, dev-in-production, or any).
     required: false
     default: ''
-  code-inventory-version:
-    description: Pinned code-inventory npm version installed into runner.temp when CODE_INVENTORY_BIN is unset.
-    required: false
-    default: '0.10.0'
   github-token:
     description: GitHub token for comment and scan-and-comment modes.
     required: false
@@ -126,21 +122,15 @@ runs:
           }
         '
 
-    - name: Install code-inventory CLI
-      id: install
-      if: ${{ (inputs.mode == 'scan' || inputs.mode == 'scan-and-comment') && env.CODE_INVENTORY_BIN == '' }}
+    - name: Install locked code-inventory CLI
+      if: ${{ inputs.mode == 'scan' || inputs.mode == 'scan-and-comment' }}
       shell: bash
       env:
-        CODE_INVENTORY_VERSION: ${{ inputs.code-inventory-version }}
-        CLI_DIR: ${{ runner.temp }}/code-inventory-cli
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        if [[ ! "$CODE_INVENTORY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-          echo "::error::Invalid code-inventory-version: expected an exact pinned version (e.g. 0.10.0)." >&2
-          exit 1
+        if [ -z "${CODE_INVENTORY_BIN:-}" ] && [ ! -f "$ACTION_PATH/node_modules/code-inventory/dist/cli.js" ]; then
+          npm ci --prefix "$ACTION_PATH" --omit=dev --ignore-scripts --no-audit --no-fund
         fi
-        mkdir -p "$CLI_DIR"
-        npm install --prefix "$CLI_DIR" --ignore-scripts --no-audit --no-fund --no-save "code-inventory@${CODE_INVENTORY_VERSION}"
-        echo "bin=$CLI_DIR/node_modules/code-inventory/dist/cli.js" >> "$GITHUB_OUTPUT"
 
     - name: Run code-inventory-action
       id: run
@@ -161,9 +151,7 @@ runs:
         INPUT_DEPS_BASELINE: ${{ inputs.deps-baseline }}
         INPUT_SARIF: ${{ inputs.sarif }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
-        INPUT_CODE_INVENTORY_VERSION: ${{ inputs.code-inventory-version }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
         INPUT_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
-        CODE_INVENTORY_BIN: ${{ env.CODE_INVENTORY_BIN || steps.install.outputs.bin }}
       run: node "$GITHUB_ACTION_PATH/dist/bin.js"

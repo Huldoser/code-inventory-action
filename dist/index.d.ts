@@ -16,7 +16,6 @@ export interface ActionInputs {
     depsBaseline: string;
     sarif: boolean;
     failOn: FailGate[];
-    codeInventoryVersion: string;
     githubToken: string;
     artifactName: string;
     timeoutMinutes: number;
@@ -46,5 +45,5 @@ export { downloadArtifactFiles, extractZipEntries, parseRepository, readGitHubEv
 export type { DownloadArtifactOptions, GitHubEventContext, UpsertCommentOptions, UpsertCommentResult, ZipExtractOptions, } from './github.ts';
 export { mergeSarifLogs } from './sarif.ts';
 export type { SarifLocation, SarifLog, SarifResult, SarifRule, SarifRun } from './sarif.ts';
-export { runScan } from './scan.ts';
+export { resolveCodeInventoryBin, runScan } from './scan.ts';
 export type { ScanEnvironment, ScanInputs } from './scan.ts';
