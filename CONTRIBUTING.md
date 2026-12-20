@@ -45,19 +45,28 @@ change, and include a changeset (`npx changeset`) for user-facing changes.
 
 ## Releases
 
-Releases are published from protected `main` using Changesets and the manual
+Releases are published automatically from protected `main` using Changesets and the
 [Release Action](.github/workflows/release.yml) workflow:
 
 1. On a release branch from `main`, run `npx changeset version` to bump `package.json` and update `CHANGELOG.md`, then
    refresh `package-lock.json` (`npm install --package-lock-only --ignore-scripts --no-audit`) and run `npm run check`.
-2. Open a pull request, wait for required checks to pass, and merge to `main`.
-3. Trigger the release workflow on `main`:
+2. Open a `Release x.y.z` pull request, wait for required checks to pass, and merge to protected `main`.
+3. Merging to `main` automatically triggers [Release Action](.github/workflows/release.yml):
+   - **`detect`** (read-only, no `npm ci`): runs `node scripts/release.ts --detect` to confirm `package.json` has a
+     stable `x.y.z` version, `.changeset/` has no pending changeset files, `CHANGELOG.md` starts with a nonempty
+     `## <version>` section, and `refs/tags/v<version>` does not yet exist on `origin`. Normal feature merges skip
+     publishing here in a few seconds.
+   - **`verify`**: installs dependencies and runs `npm run check`.
+   - **`release`**: runs `node scripts/release.ts --publish` to create the immutable `v<version>` tag, publish the
+     GitHub Release from `CHANGELOG.md`, and advance the floating major tag (currently `v0`), which automatically
+     updates the GitHub Marketplace listing.
+4. After the workflow completes, verify the GitHub Release and GitHub Marketplace listing reflect the new version.
+5. **Fallback / retry**: if a release was interrupted or the floating major tag needs resyncing, re-run the workflow
+   manually on `main`:
 
    ```sh
    gh workflow run release.yml --ref main
    ```
 
-   The workflow runs `npm run check` first, then executes `scripts/release.ts` to create the immutable `v<version>` tag,
-   publish the GitHub Release from `CHANGELOG.md`, and advance the floating `v<major>` tag.
-
-4. After the workflow completes, verify the GitHub Release and GitHub Marketplace listing reflect the new version.
+   On `workflow_dispatch`, `detect` allows retrying or verifying an existing `v<version>` tag so `scripts/release.ts`
+   can finish creating the GitHub Release or advancing `v<major>` idempotently.

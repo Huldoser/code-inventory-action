@@ -23,8 +23,8 @@ Notes for coding agents working in this repository. People should read CONTRIBUT
 - `src/github.ts`: GitHub REST API client (`fetch`), safe ZIP artifact extractor (`node:zlib`), sticky comment upsert,
   and `GITHUB_OUTPUT` / `GITHUB_STEP_SUMMARY` writers.
 - `src/bin.ts`: thin CLI entrypoint compiled to `dist/bin.js`.
-- `scripts/release.ts`: zero-dependency GitHub Release + floating `v<major>` tag publisher run by
-  `.github/workflows/release.yml`.
+- `scripts/release.ts`: zero-dependency release detector (`--detect`) and GitHub Release + floating `v<major>` tag
+  publisher (`--publish`) run by `.github/workflows/release.yml`.
 - `test/*.test.ts`: unit tests, `action.yml` and `dist/` freshness checks, and end-to-end integration tests.
 
 ## Conventions
@@ -41,7 +41,9 @@ Notes for coding agents working in this repository. People should read CONTRIBUT
 - Every dependency (runtime CLI and development) is pinned to an exact version and listed in `THIRD_PARTY.md`.
 - Changesets: user-facing changes carry a changeset (`npx changeset`). Breaking changes are `minor` before 1.0; never
   `major`.
-- Releases: prepare a release PR with `npx changeset version` (updating `package.json`, `package-lock.json`, and
-  `CHANGELOG.md`), merge to protected `main` after green checks, trigger `gh workflow run release.yml --ref main` (which
-  runs `npm run check`, creates `v<version>` + the GitHub Release, and updates the floating `v<major>` tag), and verify
-  the GitHub Marketplace listing after release. Never tag or publish releases by hand.
+- Releases: prepare a `Release x.y.z` PR with `npx changeset version` (updating `package.json`, `package-lock.json`,
+  and `CHANGELOG.md`) and merge to protected `main` after green checks. The push to `main` automatically runs
+  `.github/workflows/release.yml` (`detect` → `verify` → `release`), which creates `v<version>`, publishes the GitHub
+  Release, and advances the floating major tag (`v0`), automatically updating GitHub Marketplace. Use
+  `gh workflow run release.yml --ref main` only as a `workflow_dispatch` fallback/retry. Never tag or publish releases
+  by hand.
