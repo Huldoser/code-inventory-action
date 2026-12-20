@@ -1,5 +1,5 @@
 name: Code changes by code-inventory
-description: Static change impact, architecture boundaries, module cycles, dependency audit, and SARIF for pull requests without running project code.
+description: Static change impact, boundaries, cycles, dependency audit, and SARIF for PRs without running project code.
 author: Andrey Rychkov
 branding:
   icon: layers

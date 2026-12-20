@@ -511,6 +511,11 @@ describe('action.yml and committed dist/ verification', () => {
   it('validates action.yml inputs, outputs, safety flags, and no direct input shell interpolation', () => {
     const actionYml = readFileSync(join(REPO_ROOT, 'action.yml'), 'utf8');
     expect(actionYml).toContain('name: Code changes by code-inventory');
+    const descriptionMatch = actionYml.match(/^description:\s*(.+)$/m);
+    expect(descriptionMatch).not.toBeNull();
+    const description = descriptionMatch![1]!.trim().replace(/^(['"])(.*)\1$/, '$2');
+    expect(description.length).toBeGreaterThan(0);
+    expect(description.length).toBeLessThan(125);
     expect(actionYml).toContain('author: Andrey Rychkov');
     expect(actionYml).toContain('icon: layers');
     expect(actionYml).toContain('color: blue');
