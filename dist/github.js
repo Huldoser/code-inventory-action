@@ -214,6 +214,13 @@ export function extractZipEntries(buffer, options = {}) {
     }
     return entries;
 }
+function stripTrailingSlashes(value) {
+    let end = value.length;
+    while (end > 0 && value[end - 1] === '/') {
+        end--;
+    }
+    return end === value.length ? value : value.slice(0, end);
+}
 function githubHeaders(token, contentType) {
     return {
         Accept: 'application/vnd.github+json',
@@ -235,7 +242,7 @@ async function readErrorSnippet(response) {
 /** Download and extract a named workflow-run artifact via the GitHub REST API. */
 export async function downloadArtifactFiles(options) {
     const { owner, repo } = parseRepository(options.repository);
-    const apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, '');
+    const apiUrl = stripTrailingSlashes(options.apiUrl ?? DEFAULT_API_URL);
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     let matched = null;
     for (let page = 1; page <= 10; page++) {
@@ -294,7 +301,7 @@ export async function downloadArtifactFiles(options) {
 /** Create or update a sticky pull request comment matched by its hidden HTML marker. */
 export async function upsertStickyComment(options) {
     const { owner, repo } = parseRepository(options.repository);
-    const apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, '');
+    const apiUrl = stripTrailingSlashes(options.apiUrl ?? DEFAULT_API_URL);
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     let existing = null;
     for (let page = 1; page <= 20; page++) {
