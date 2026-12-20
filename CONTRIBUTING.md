@@ -17,9 +17,9 @@ No dependency needs an install script, so installs skip them.
 | Command                | Does                                                                               |
 | ---------------------- | ---------------------------------------------------------------------------------- |
 | `npm run check`        | Typecheck, build `dist/`, lint, run Vitest tests, and check Prettier formatting.   |
-| `npm run typecheck`    | Type checks `src/`, `test/`, and `vitest.config.ts`.                               |
+| `npm run typecheck`    | Type checks `src/`, `scripts/`, `test/`, and `vitest.config.ts`.                   |
 | `npm run build`        | Compiles `src/` into committed `dist/`.                                            |
-| `npm run lint`         | Runs ESLint on `src/` and `test/`.                                                 |
+| `npm run lint`         | Runs ESLint on `src/`, `scripts/`, and `test/`.                                    |
 | `npm test`             | Runs the Vitest suite (including `dist/` freshness and end-to-end scan tests).     |
 | `npm run format:check` | Checks formatting without modifying files. `npx prettier --write <files>` formats. |
 | `npx changeset`        | Writes a changeset for user-facing changes.                                        |
@@ -42,3 +42,22 @@ run `npm run build` after editing `src/`; the test suite checks that `dist/` mat
 
 Keep pull requests focused on one change. Update `README.md` whenever inputs, outputs, or workflow recommendations
 change, and include a changeset (`npx changeset`) for user-facing changes.
+
+## Releases
+
+Releases are published from protected `main` using Changesets and the manual
+[Release Action](.github/workflows/release.yml) workflow:
+
+1. On a release branch from `main`, run `npx changeset version` to bump `package.json` and update `CHANGELOG.md`, then
+   refresh `package-lock.json` (`npm install --package-lock-only --ignore-scripts --no-audit`) and run `npm run check`.
+2. Open a pull request, wait for required checks to pass, and merge to `main`.
+3. Trigger the release workflow on `main`:
+
+   ```sh
+   gh workflow run release.yml --ref main
+   ```
+
+   The workflow runs `npm run check` first, then executes `scripts/release.ts` to create the immutable `v<version>` tag,
+   publish the GitHub Release from `CHANGELOG.md`, and advance the floating `v<major>` tag.
+
+4. After the workflow completes, verify the GitHub Release and GitHub Marketplace listing reflect the new version.
