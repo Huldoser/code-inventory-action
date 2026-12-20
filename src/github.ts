@@ -274,6 +274,14 @@ export function extractZipEntries(buffer: Buffer, options: ZipExtractOptions = {
   return entries;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') {
+    end--;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function githubHeaders(token: string, contentType?: string): Record<string, string> {
   return {
     Accept: 'application/vnd.github+json',
@@ -302,7 +310,7 @@ interface ArtifactSummary {
 /** Download and extract a named workflow-run artifact via the GitHub REST API. */
 export async function downloadArtifactFiles(options: DownloadArtifactOptions): Promise<Map<string, Buffer>> {
   const { owner, repo } = parseRepository(options.repository);
-  const apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, '');
+  const apiUrl = stripTrailingSlashes(options.apiUrl ?? DEFAULT_API_URL);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
   let matched: ArtifactSummary | null = null;
@@ -379,7 +387,7 @@ interface IssueComment {
 /** Create or update a sticky pull request comment matched by its hidden HTML marker. */
 export async function upsertStickyComment(options: UpsertCommentOptions): Promise<UpsertCommentResult> {
   const { owner, repo } = parseRepository(options.repository);
-  const apiUrl = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, '');
+  const apiUrl = stripTrailingSlashes(options.apiUrl ?? DEFAULT_API_URL);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
   let existing: IssueComment | null = null;

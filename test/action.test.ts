@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   MAX_COMMENT_LENGTH,
   STICKY_MARKER,
+  downloadArtifactFiles,
   ensureStickyMarker,
   escapeMarkdown,
   evaluateFailOn,
@@ -504,6 +505,58 @@ describe('ZIP extraction and GitHub REST API', () => {
     expect(blobAuthHeader).toBeNull();
     expect(postedPrUrl).toContain('/issues/123/comments');
     expect(readFileSync(summaryPath, 'utf8')).toContain('From fork PR #123');
+  });
+
+  it('strips repeated trailing slashes from custom apiUrl in REST requests', async () => {
+    const requestedUrls: string[] = [];
+    const artifactZip = buildZip([{ name: 'report.json', content: '{"ok":true}', method: 0 }]);
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      const method = init?.method ?? 'GET';
+      if (url === 'https://ghe.example.test/api/v3/repos/Huldoser/demo/actions/runs/11/artifacts?per_page=100&page=1') {
+        return new Response(JSON.stringify({ artifacts: [{ id: 22, name: 'report', expired: false }] }), {
+          status: 200,
+        });
+      }
+      if (url === 'https://ghe.example.test/api/v3/repos/Huldoser/demo/actions/artifacts/22/zip') {
+        return new Response(new Uint8Array(artifactZip), { status: 200 });
+      }
+      if (url === 'https://ghe.example.test/api/v3/repos/Huldoser/demo/issues/5/comments?per_page=100&page=1') {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === 'https://ghe.example.test/api/v3/repos/Huldoser/demo/issues/5/comments' && method === 'POST') {
+        return new Response(JSON.stringify({ id: 33, html_url: 'https://ghe.example.test/c/33' }), { status: 201 });
+      }
+      return new Response('unexpected request: ' + url, { status: 500 });
+    };
+
+    const files = await downloadArtifactFiles({
+      repository: 'Huldoser/demo',
+      runId: 11,
+      artifactName: 'report',
+      token: 'tok',
+      apiUrl: 'https://ghe.example.test/api/v3///',
+      fetchImpl: mockFetch,
+    });
+    expect(files.get('report.json')?.toString('utf8')).toBe('{"ok":true}');
+
+    const created = await upsertStickyComment({
+      repository: 'Huldoser/demo',
+      pullRequestNumber: 5,
+      body: `${STICKY_MARKER}\nhi`,
+      marker: STICKY_MARKER,
+      token: 'tok',
+      apiUrl: 'https://ghe.example.test/api/v3///',
+      fetchImpl: mockFetch,
+    });
+    expect(created.commentId).toBe(33);
+    expect(requestedUrls).toEqual([
+      'https://ghe.example.test/api/v3/repos/Huldoser/demo/actions/runs/11/artifacts?per_page=100&page=1',
+      'https://ghe.example.test/api/v3/repos/Huldoser/demo/actions/artifacts/22/zip',
+      'https://ghe.example.test/api/v3/repos/Huldoser/demo/issues/5/comments?per_page=100&page=1',
+      'https://ghe.example.test/api/v3/repos/Huldoser/demo/issues/5/comments',
+    ]);
   });
 });
 
