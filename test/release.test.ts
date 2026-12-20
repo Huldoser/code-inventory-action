@@ -1,12 +1,92 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { majorTag, nextMajorTagStep, nextStep, publish, releaseNotes, waitForStep } from '../scripts/release.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  detect,
+  hasPendingChangesets,
+  main,
+  majorTag,
+  nextMajorTagStep,
+  nextStep,
+  publish,
+  releaseNotes,
+  shouldRelease,
+  waitForStep,
+} from '../scripts/release.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
+const SCRATCH_ROOT = join(REPO_ROOT, 'test', '.scratch');
+const tempDirs: string[] = [];
 const SHA_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const TAG_OBJ_SHA = 'cccccccccccccccccccccccccccccccccccccccc';
+
+function makeScratchDir(prefix: string): string {
+  mkdirSync(SCRATCH_ROOT, { recursive: true });
+  const dir = join(SCRATCH_ROOT, `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+  mkdirSync(dir, { recursive: true });
+  tempDirs.push(dir);
+  return dir;
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test Author',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test Author',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  }).trim();
+}
+
+function createLocalReleaseRepo(options?: {
+  version?: string;
+  changelog?: string;
+  changesets?: Record<string, string>;
+}): {
+  originDir: string;
+  workDir: string;
+  headSha: string;
+} {
+  const version = options?.version ?? '0.2.0';
+  const changelog =
+    options?.changelog ?? `# code-inventory-action\n\n## ${version}\n\n### Minor Changes\n\n- Release ${version}.\n`;
+  const originDir = makeScratchDir('release-origin');
+  const workDir = makeScratchDir('release-work');
+
+  git(originDir, 'init', '--bare');
+  git(workDir, 'init', '-b', 'main');
+  git(workDir, 'remote', 'add', 'origin', originDir);
+
+  writeFileSync(join(workDir, 'package.json'), JSON.stringify({ name: 'code-inventory-action', version }, null, 2));
+  writeFileSync(join(workDir, 'CHANGELOG.md'), changelog);
+  mkdirSync(join(workDir, '.changeset'), { recursive: true });
+  writeFileSync(join(workDir, '.changeset', 'config.json'), '{}\n');
+  writeFileSync(join(workDir, '.changeset', 'README.md'), '# Changesets\n');
+  for (const [name, content] of Object.entries(options?.changesets ?? {})) {
+    writeFileSync(join(workDir, '.changeset', name), content);
+  }
+
+  git(workDir, 'add', '.');
+  git(workDir, 'commit', '-m', `chore: release ${version}`);
+  git(workDir, 'push', '-u', 'origin', 'main');
+  const headSha = git(workDir, 'rev-parse', 'HEAD');
+
+  return { originDir, workDir, headSha };
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const SAMPLE_CHANGELOG = [
   '# code-inventory-action',
@@ -298,17 +378,261 @@ describe('waitForStep', () => {
   });
 });
 
+describe('hasPendingChangesets', () => {
+  it('returns false when only config.json, README.md, or non-markdown files exist', () => {
+    expect(hasPendingChangesets([])).toBe(false);
+    expect(hasPendingChangesets(['config.json', 'README.md', 'readme.md', 'pre.json'])).toBe(false);
+  });
+
+  it('returns true when any changeset markdown file exists', () => {
+    expect(hasPendingChangesets(['config.json', 'README.md', 'bright-cats-jump.md'])).toBe(true);
+    expect(hasPendingChangesets(['FIX-ISSUE.MD'])).toBe(true);
+  });
+});
+
+describe('shouldRelease', () => {
+  const baseInput = {
+    version: '0.1.1',
+    changelog: SAMPLE_CHANGELOG,
+    changesetEntries: ['config.json', 'README.md'],
+    refs: `${SHA_B}\trefs/tags/v0.1.0\n`,
+    eventName: 'push',
+  };
+
+  it('returns true on push when version is stable, no pending changesets, top changelog matches, and tag is absent', () => {
+    expect(shouldRelease(baseInput)).toEqual({
+      shouldRelease: true,
+      version: '0.1.1',
+      reason: 'Ready to release v0.1.1',
+    });
+  });
+
+  it('returns false on push when lightweight or annotated v<version> tag already exists on origin', () => {
+    const withLightweightTag = shouldRelease({
+      ...baseInput,
+      refs: `${SHA_A}\trefs/tags/v0.1.1\n`,
+    });
+    expect(withLightweightTag.shouldRelease).toBe(false);
+    expect(withLightweightTag.version).toBe('0.1.1');
+    expect(withLightweightTag.reason).toMatch(/already exists on origin/);
+
+    const withAnnotatedTag = shouldRelease({
+      ...baseInput,
+      refs: `${TAG_OBJ_SHA}\trefs/tags/v0.1.1\n${SHA_A}\trefs/tags/v0.1.1^{}\n`,
+    });
+    expect(withAnnotatedTag.shouldRelease).toBe(false);
+    expect(withAnnotatedTag.reason).toMatch(/already exists on origin/);
+  });
+
+  it('allows workflow_dispatch to retry or verify even when v<version> tag already exists on origin', () => {
+    const existingTag = shouldRelease({
+      ...baseInput,
+      eventName: 'workflow_dispatch',
+      refs: `${SHA_A}\trefs/tags/v0.1.1\n`,
+    });
+    expect(existingTag.shouldRelease).toBe(true);
+    expect(existingTag.version).toBe('0.1.1');
+    expect(existingTag.reason).toMatch(/workflow_dispatch/);
+
+    const missingTag = shouldRelease({
+      ...baseInput,
+      eventName: 'workflow_dispatch',
+    });
+    expect(missingTag.shouldRelease).toBe(true);
+    expect(missingTag.version).toBe('0.1.1');
+  });
+
+  it('returns false when pending changeset markdown files exist', () => {
+    for (const eventName of ['push', 'workflow_dispatch']) {
+      const result = shouldRelease({
+        ...baseInput,
+        eventName,
+        changesetEntries: ['config.json', 'README.md', 'tiny-fox.md'],
+      });
+      expect(result.shouldRelease).toBe(false);
+      expect(result.version).toBe('0.1.1');
+      expect(result.reason).toMatch(/Pending changeset/);
+    }
+  });
+
+  it('returns false when package.json version is not stable x.y.z', () => {
+    for (const version of [undefined, '', 'v0.1.1', '0.1.1-rc.1', '0.1.1+build.1']) {
+      const result = shouldRelease({ ...baseInput, version });
+      expect(result.shouldRelease).toBe(false);
+      expect(result.version).toBe('');
+      expect(result.reason).toMatch(/not a stable x\.y\.z/);
+    }
+  });
+
+  it('returns false when CHANGELOG.md does not start with a nonempty ## <version> section', () => {
+    const olderVersion = shouldRelease({
+      ...baseInput,
+      version: '0.1.0',
+      refs: '',
+    });
+    expect(olderVersion.shouldRelease).toBe(false);
+    expect(olderVersion.reason).toMatch(/does not start with "## 0\.1\.0"/);
+
+    const unreleasedFirst = shouldRelease({
+      ...baseInput,
+      changelog: '# code-inventory-action\n\n## Unreleased\n\n- WIP\n\n## 0.1.1\n\n- Fix.\n',
+    });
+    expect(unreleasedFirst.shouldRelease).toBe(false);
+    expect(unreleasedFirst.reason).toMatch(/does not start with "## 0\.1\.1"/);
+
+    const emptyTopSection = shouldRelease({
+      ...baseInput,
+      changelog: '# code-inventory-action\n\n## 0.1.1\n\n## 0.1.0\n\n- Initial.\n',
+    });
+    expect(emptyTopSection.shouldRelease).toBe(false);
+    expect(emptyTopSection.reason).toMatch(/section for 0\.1\.1 is empty/);
+
+    const duplicateSection = shouldRelease({
+      ...baseInput,
+      changelog: '# code-inventory-action\n\n## 0.1.1\n\n- First.\n\n## 0.1.1\n\n- Second.\n',
+    });
+    expect(duplicateSection.shouldRelease).toBe(false);
+    expect(duplicateSection.reason).toMatch(/duplicate sections for 0\.1\.1/);
+  });
+
+  it('ignores level-2 headings inside code fences before the real top changelog section', () => {
+    const fencedChangelog = [
+      '# code-inventory-action',
+      '',
+      '```md',
+      '## 9.9.9',
+      '```',
+      '',
+      '## 0.1.1',
+      '',
+      '- Real entry.',
+    ].join('\n');
+    expect(shouldRelease({ ...baseInput, changelog: fencedChangelog }).shouldRelease).toBe(true);
+  });
+
+  it('returns false for unsupported events', () => {
+    for (const eventName of ['pull_request', 'schedule', '']) {
+      const result = shouldRelease({ ...baseInput, eventName });
+      expect(result.shouldRelease).toBe(false);
+      expect(result.version).toBe('');
+      expect(result.reason).toMatch(/Unsupported event/);
+    }
+  });
+});
+
+describe('detect and CLI --detect mode', () => {
+  it('writes should-release and version outputs to GITHUB_OUTPUT against a real local git remote', async () => {
+    const { workDir } = createLocalReleaseRepo({ version: '0.2.0' });
+    const outputFile = join(makeScratchDir('github-output'), 'output.txt');
+
+    await main(['--detect'], { GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: outputFile }, workDir);
+    expect(readFileSync(outputFile, 'utf8')).toBe('should-release=true\nversion=0.2.0\n');
+
+    git(workDir, 'tag', 'v0.2.0');
+    git(workDir, 'push', 'origin', 'v0.2.0');
+
+    const outputAfterTag = join(makeScratchDir('github-output'), 'after-tag.txt');
+    await main(['--detect'], { GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: outputAfterTag }, workDir);
+    expect(readFileSync(outputAfterTag, 'utf8')).toBe('should-release=false\nversion=0.2.0\n');
+
+    const outputDispatch = join(makeScratchDir('github-output'), 'dispatch.txt');
+    await main(['--detect'], { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_OUTPUT: outputDispatch }, workDir);
+    expect(readFileSync(outputDispatch, 'utf8')).toBe('should-release=true\nversion=0.2.0\n');
+  });
+
+  it('reports should-release=false when a pending changeset exists in .changeset/', () => {
+    const { workDir } = createLocalReleaseRepo({
+      version: '0.2.0',
+      changesets: { 'pending-fix.md': '---\n"code-inventory-action": patch\n---\n\nPending.\n' },
+    });
+    const result = detect({ GITHUB_EVENT_NAME: 'push' }, workDir, () => '');
+    expect(result.shouldRelease).toBe(false);
+    expect(result.version).toBe('0.2.0');
+    expect(result.reason).toMatch(/Pending changeset/);
+  });
+
+  it('rejects unknown CLI arguments via main and native node execution', async () => {
+    await expect(main(['--unknown'])).rejects.toThrow(/Usage: node scripts\/release\.ts/);
+
+    const run = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts', 'release.ts'), '--unknown'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/Usage: node scripts\/release\.ts/);
+  });
+});
+
 describe('publish environment guards', () => {
-  it('refuses to run outside a protected main workflow_dispatch run', async () => {
-    await expect(publish({ GITHUB_EVENT_NAME: 'push' }, REPO_ROOT)).rejects.toThrow(/GITHUB_EVENT_NAME/);
-    await expect(
-      publish({ GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/feat' }, REPO_ROOT),
-    ).rejects.toThrow(/GITHUB_REF must be "refs\/heads\/main"/);
+  it('refuses unsupported events and enforces protected main guards for push and workflow_dispatch', async () => {
+    await expect(publish({ GITHUB_EVENT_NAME: 'pull_request' }, REPO_ROOT)).rejects.toThrow(
+      /GITHUB_EVENT_NAME must be "push" or "workflow_dispatch"/,
+    );
+    await expect(publish({}, REPO_ROOT)).rejects.toThrow(/GITHUB_EVENT_NAME must be "push" or "workflow_dispatch"/);
+
+    for (const eventName of ['push', 'workflow_dispatch']) {
+      await expect(publish({ GITHUB_EVENT_NAME: eventName, GITHUB_REF: 'refs/heads/feat' }, REPO_ROOT)).rejects.toThrow(
+        /GITHUB_REF must be "refs\/heads\/main"/,
+      );
+
+      await expect(
+        publish(
+          { GITHUB_EVENT_NAME: eventName, GITHUB_REF: 'refs/heads/main', GITHUB_REF_PROTECTED: 'false' },
+          REPO_ROOT,
+        ),
+      ).rejects.toThrow(/GITHUB_REF_PROTECTED/);
+
+      await expect(
+        publish(
+          {
+            GITHUB_EVENT_NAME: eventName,
+            GITHUB_REF: 'refs/heads/main',
+            GITHUB_REF_PROTECTED: 'true',
+            GITHUB_REPOSITORY: 'invalid-repo',
+          },
+          REPO_ROOT,
+        ),
+      ).rejects.toThrow(/invalid GITHUB_REPOSITORY/);
+
+      await expect(
+        publish(
+          {
+            GITHUB_EVENT_NAME: eventName,
+            GITHUB_REF: 'refs/heads/main',
+            GITHUB_REF_PROTECTED: 'true',
+            GITHUB_REPOSITORY: 'Huldoser/code-inventory-action',
+            GITHUB_SHA: SHA_A,
+          },
+          REPO_ROOT,
+        ),
+      ).rejects.toThrow(/does not match HEAD/);
+    }
+  });
+
+  it('refuses to publish when pending changeset files exist', async () => {
+    const { workDir, headSha } = createLocalReleaseRepo({
+      version: '0.2.0',
+      changesets: { 'unreleased.md': '---\n"code-inventory-action": patch\n---\n\nFix.\n' },
+    });
+
     await expect(
       publish(
-        { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_REF_PROTECTED: 'false' },
-        REPO_ROOT,
+        {
+          GITHUB_EVENT_NAME: 'push',
+          GITHUB_REF: 'refs/heads/main',
+          GITHUB_REF_PROTECTED: 'true',
+          GITHUB_REPOSITORY: 'Huldoser/code-inventory-action',
+          GITHUB_SHA: headSha,
+        },
+        workDir,
       ),
-    ).rejects.toThrow(/GITHUB_REF_PROTECTED/);
+    ).rejects.toThrow(/pending changeset files exist/);
+  });
+
+  it('supports --publish CLI flag and default no-arg publish mode', async () => {
+    await expect(main([], { GITHUB_EVENT_NAME: 'pull_request' }, REPO_ROOT)).rejects.toThrow(/GITHUB_EVENT_NAME/);
+    await expect(main(['--publish'], { GITHUB_EVENT_NAME: 'pull_request' }, REPO_ROOT)).rejects.toThrow(
+      /GITHUB_EVENT_NAME/,
+    );
   });
 });

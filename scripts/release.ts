@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +11,20 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export type ReleaseStep = 'create tag' | 'create release' | 'done';
 export type MajorTagStep = 'create' | 'update' | 'done';
+
+export interface ReleaseDetectionInput {
+  readonly version: unknown;
+  readonly changelog: string;
+  readonly changesetEntries: readonly string[];
+  readonly refs: string;
+  readonly eventName: string;
+}
+
+export interface ReleaseDetectionResult {
+  readonly shouldRelease: boolean;
+  readonly version: string;
+  readonly reason: string;
+}
 
 export interface WaitOptions {
   readonly attempts?: number;
@@ -109,6 +123,49 @@ export function majorTag(version: string): string {
   return `v${major}`;
 }
 
+function firstChangelogHeading(changelog: string): string | undefined {
+  const lines = changelog.replaceAll('\r\n', '\n').split('\n');
+  let activeFence: string | undefined;
+  for (const line of lines) {
+    const trimmedStart = line.trimStart();
+    if (activeFence !== undefined) {
+      if (trimmedStart.startsWith(activeFence)) {
+        activeFence = undefined;
+      }
+      continue;
+    }
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmedStart);
+    if (fenceMatch) {
+      activeFence = fenceMatch[1]![0]!.repeat(fenceMatch[1]!.length);
+      continue;
+    }
+    if (/^##\s/.test(line)) {
+      return line.trimEnd();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Return true when `.changeset/` contains any pending changeset markdown files (ignoring `README.md`).
+ */
+export function hasPendingChangesets(entries: readonly string[]): boolean {
+  return entries.some((entry) => {
+    const lower = entry.toLowerCase();
+    return lower.endsWith('.md') && lower !== 'readme.md';
+  });
+}
+
+function readChangesetEntries(repoRoot: string): string[] {
+  const changesetDir = join(repoRoot, '.changeset');
+  if (!existsSync(changesetDir)) {
+    return [];
+  }
+  return readdirSync(changesetDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name);
+}
+
 function parseRefs(refs: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const rawLine of refs.replaceAll('\r\n', '\n').split('\n')) {
@@ -128,6 +185,85 @@ function parseRefs(refs: string): Map<string, string> {
 
 function resolveTagSha(refMap: ReadonlyMap<string, string>, tag: string): string | undefined {
   return refMap.get(`refs/tags/${tag}^{}`) ?? refMap.get(`refs/tags/${tag}`);
+}
+
+/**
+ * Determine whether the current commit should run the release pipeline (`verify` + `release`).
+ *
+ * Requires a stable `x.y.z` version, no pending `.changeset/*.md` files (ignoring `README.md`), and a `CHANGELOG.md`
+ * starting with a nonempty `## <version>` section. On `push`, also requires that `refs/tags/v<version>` does not yet
+ * exist on `origin`; `workflow_dispatch` allows retrying or verifying an incomplete release or floating `v<major>`
+ * sync.
+ */
+export function shouldRelease(input: ReleaseDetectionInput): ReleaseDetectionResult {
+  if (input.eventName !== 'push' && input.eventName !== 'workflow_dispatch') {
+    return {
+      shouldRelease: false,
+      version: '',
+      reason: `Unsupported event "${input.eventName}" (expected "push" or "workflow_dispatch")`,
+    };
+  }
+
+  if (typeof input.version !== 'string' || !SEMVER_RE.test(input.version)) {
+    return {
+      shouldRelease: false,
+      version: '',
+      reason: `package.json version "${String(input.version)}" is not a stable x.y.z semver`,
+    };
+  }
+
+  const version = input.version;
+
+  if (hasPendingChangesets(input.changesetEntries)) {
+    return {
+      shouldRelease: false,
+      version,
+      reason: 'Pending changeset files exist in .changeset/',
+    };
+  }
+
+  const topHeading = firstChangelogHeading(input.changelog);
+  if (topHeading !== `## ${version}`) {
+    return {
+      shouldRelease: false,
+      version,
+      reason: `CHANGELOG.md does not start with "## ${version}" (found ${topHeading ? `"${topHeading}"` : 'no release heading'})`,
+    };
+  }
+
+  try {
+    releaseNotes(version, input.changelog);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      shouldRelease: false,
+      version,
+      reason: message,
+    };
+  }
+
+  const tag = `v${version}`;
+  const refMap = parseRefs(input.refs);
+  const tagSha = resolveTagSha(refMap, tag);
+
+  if (tagSha !== undefined && input.eventName === 'push') {
+    return {
+      shouldRelease: false,
+      version,
+      reason: `Tag ${tag} already exists on origin (${tagSha})`,
+    };
+  }
+
+  const reason =
+    tagSha !== undefined
+      ? `Manual workflow_dispatch for ${tag} (tag exists at ${tagSha}; verifying release and floating major tag)`
+      : `Ready to release ${tag}`;
+
+  return {
+    shouldRelease: true,
+    version,
+    reason,
+  };
 }
 
 /**
@@ -270,9 +406,44 @@ function ghJson(method: 'POST' | 'PATCH', endpoint: string, payload: Record<stri
   return execText('gh', ['api', '--method', method, endpoint, '--input', '-'], cwd, JSON.stringify(payload));
 }
 
+export function detect(
+  env: NodeJS.ProcessEnv = process.env,
+  repoRoot: string = REPO_ROOT,
+  readRefs?: () => string,
+): ReleaseDetectionResult {
+  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version?: unknown };
+  const changelogPath = join(repoRoot, 'CHANGELOG.md');
+  const changelog = existsSync(changelogPath) ? readFileSync(changelogPath, 'utf8') : '';
+  const changesetEntries = readChangesetEntries(repoRoot);
+  const eventName = env.GITHUB_EVENT_NAME ?? 'push';
+  const refs = readRefs ? readRefs() : execText('git', ['ls-remote', '--tags', 'origin'], repoRoot);
+
+  const result = shouldRelease({
+    version: pkg.version,
+    changelog,
+    changesetEntries,
+    refs,
+    eventName,
+  });
+
+  if (env.GITHUB_OUTPUT) {
+    appendFileSync(
+      env.GITHUB_OUTPUT,
+      `should-release=${result.shouldRelease ? 'true' : 'false'}\nversion=${result.version}\n`,
+      'utf8',
+    );
+  }
+
+  process.stdout.write(
+    `detect: should-release=${result.shouldRelease ? 'true' : 'false'} version=${result.version || '(none)'} (${result.reason})\n`,
+  );
+
+  return result;
+}
+
 export async function publish(env: NodeJS.ProcessEnv = process.env, repoRoot: string = REPO_ROOT): Promise<void> {
-  if (env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
-    throw new Error(`Refusing to publish: GITHUB_EVENT_NAME must be "workflow_dispatch"`);
+  if (env.GITHUB_EVENT_NAME !== 'push' && env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
+    throw new Error(`Refusing to publish: GITHUB_EVENT_NAME must be "push" or "workflow_dispatch"`);
   }
   if (env.GITHUB_REF !== 'refs/heads/main') {
     throw new Error(`Refusing to publish: GITHUB_REF must be "refs/heads/main"`);
@@ -296,10 +467,20 @@ export async function publish(env: NodeJS.ProcessEnv = process.env, repoRoot: st
     throw new Error(`Refusing to publish: GITHUB_SHA (${sha}) does not match HEAD (${headSha})`);
   }
 
+  if (hasPendingChangesets(readChangesetEntries(repoRoot))) {
+    throw new Error('Refusing to publish: pending changeset files exist in .changeset/');
+  }
+
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version?: unknown };
   const changelog = readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf8');
   const notes = releaseNotes(pkg.version, changelog);
   const version = pkg.version as string;
+  const topHeading = firstChangelogHeading(changelog);
+  if (topHeading !== `## ${version}`) {
+    throw new Error(
+      `Refusing to publish: CHANGELOG.md does not start with "## ${version}" (found ${topHeading ? `"${topHeading}"` : 'no release heading'})`,
+    );
+  }
   const tag = `v${version}`;
   const major = majorTag(version);
 
@@ -367,8 +548,24 @@ function isMainModule(): boolean {
   }
 }
 
+export async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+  repoRoot: string = REPO_ROOT,
+): Promise<void> {
+  if (argv.length === 0 || (argv.length === 1 && argv[0] === '--publish')) {
+    await publish(env, repoRoot);
+    return;
+  }
+  if (argv.length === 1 && argv[0] === '--detect') {
+    detect(env, repoRoot);
+    return;
+  }
+  throw new Error(`Usage: node scripts/release.ts [--detect | --publish] (got: ${argv.join(' ')})`);
+}
+
 if (isMainModule()) {
-  publish().catch((error: unknown) => {
+  main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`release failed: ${message}\n`);
     process.exitCode = 1;
