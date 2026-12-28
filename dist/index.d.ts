@@ -39,7 +39,7 @@ export declare function parseInputs(env: Readonly<Record<string, string | undefi
 export declare function runAction(env: Readonly<Record<string, string | undefined>>, options?: {
     fetchImpl?: typeof globalThis.fetch;
 }): Promise<RunActionResult>;
-export { MAX_COMMENT_LENGTH, STICKY_MARKER, VALID_FAIL_GATES, ensureStickyMarker, escapeMarkdown, evaluateFailOn, parseFailOn, renderCommentMarkdown, runComment, truncateComment, } from './comment.ts';
+export { MAX_COMMENT_LENGTH, STICKY_MARKER, VALID_FAIL_GATES, ensureStickyMarker, escapeMarkdown, evaluateFailOn, isBlockingDiagnostic, parseFailOn, renderCommentMarkdown, runComment, truncateComment, } from './comment.ts';
 export type { ActionReport, BoundaryViolationDetail, ChangedSymbolDetail, CommentModeOptions, CommentModeResult, CycleDetail, DependencyIssueDetail, DiagnosticDetail, FailEvaluation, FailGate, RenderCommentInput, ReportSummary, } from './comment.ts';
 export { downloadArtifactFiles, extractZipEntries, parseRepository, readGitHubEvent, upsertStickyComment, writeGitHubOutputs, writeGitHubSummary, } from './github.ts';
 export type { DownloadArtifactOptions, GitHubEventContext, UpsertCommentOptions, UpsertCommentResult, ZipExtractOptions, } from './github.ts';

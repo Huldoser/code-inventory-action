@@ -15,8 +15,8 @@ output for GitHub Code Scanning—without executing scanned project code.
   comment) workflows so untrusted fork PRs never receive write tokens.
 - **Zero-dependency action entrypoint**: `dist/bin.js` uses only Node.js 22.12+ built-ins; only the lockfile-pinned
   `code-inventory` CLI is installed in scan modes.
-- **Informational by default**: `fail-on` is empty until you opt into specific gates (`partial`, `boundaries`,
-  `cycles`, `unlisted-deps`, `dev-in-production`, or `any`).
+- **Informational by default**: `fail-on` is empty until you opt into specific gates (`partial`,
+  `blocking-diagnostics`, `boundaries`, `cycles`, `unlisted-deps`, `dev-in-production`, or `any`).
 
 ## Fork-safe two-workflow setup (recommended for public repos)
 
@@ -149,40 +149,41 @@ jobs:
 
 ## Inputs
 
-| Input                 | Default                   | Description                                                                                                       |
-| --------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `mode`                | `'scan'`                  | `'scan'` (PR artifact), `'comment'` (`workflow_run` PR comment), or `'scan-and-comment'` (single workflow).       |
-| `directory`           | `'.'`                     | Subdirectory to scan.                                                                                             |
-| `base-ref`            | `''`                      | Base Git revision for `--changed-since`. Auto-resolved from `pull_request.base.sha` or `GITHUB_BASE_REF`.         |
-| `head-ref`            | `''`                      | Head Git revision for `base...head`. Auto-resolved from `pull_request.head.sha` or compares against checkout.     |
-| `config`              | `''`                      | Optional path to `code-inventory.json`.                                                                           |
-| `no-config`           | `'false'`                 | Ignore any `code-inventory.json` in `directory`.                                                                  |
-| `skip-typecheck`      | `'false'`                 | Skip TypeScript type checking during scan.                                                                        |
-| `check-boundaries`    | `'false'`                 | Run architecture boundary checks configured in `code-inventory.json`.                                             |
-| `check-cycles`        | `'false'`                 | Run module cycle detection.                                                                                       |
-| `check-deps`          | `'false'`                 | Run static package dependency audit.                                                                              |
-| `boundaries-baseline` | `''`                      | Optional path to a saved `boundary-report` JSON baseline.                                                         |
-| `cycles-baseline`     | `''`                      | Optional path to a saved `module-cycles` JSON baseline.                                                           |
-| `deps-baseline`       | `''`                      | Optional path to a saved `dependency-audit` JSON baseline.                                                        |
-| `sarif`               | `'true'`                  | Write merged deterministic SARIF 2.1.0 log to `<report-dir>/code-inventory.sarif`.                                |
-| `fail-on`             | `''`                      | Comma-separated gates to fail on: `partial`, `boundaries`, `cycles`, `unlisted-deps`, `dev-in-production`, `any`. |
-| `github-token`        | `${{ github.token }}`     | GitHub token for `comment` and `scan-and-comment` modes.                                                          |
-| `artifact-name`       | `'code-inventory-report'` | Artifact name shared between `scan` and `comment` modes.                                                          |
-| `timeout-minutes`     | `'10'`                    | Timeout in minutes for each `code-inventory` CLI invocation.                                                      |
+| Input                 | Default                   | Description                                                                                                                               |
+| --------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                | `'scan'`                  | `'scan'` (PR artifact), `'comment'` (`workflow_run` PR comment), or `'scan-and-comment'` (single workflow).                               |
+| `directory`           | `'.'`                     | Subdirectory to scan.                                                                                                                     |
+| `base-ref`            | `''`                      | Base Git revision for `--changed-since`. Auto-resolved from `pull_request.base.sha` or `GITHUB_BASE_REF`.                                 |
+| `head-ref`            | `''`                      | Head Git revision for `base...head`. Auto-resolved from `pull_request.head.sha` or compares against checkout.                             |
+| `config`              | `''`                      | Optional path to `code-inventory.json`.                                                                                                   |
+| `no-config`           | `'false'`                 | Ignore any `code-inventory.json` in `directory`.                                                                                          |
+| `skip-typecheck`      | `'false'`                 | Skip TypeScript type checking during scan.                                                                                                |
+| `check-boundaries`    | `'false'`                 | Run architecture boundary checks configured in `code-inventory.json`.                                                                     |
+| `check-cycles`        | `'false'`                 | Run module cycle detection.                                                                                                               |
+| `check-deps`          | `'false'`                 | Run static package dependency audit.                                                                                                      |
+| `boundaries-baseline` | `''`                      | Optional path to a saved `boundary-report` JSON baseline.                                                                                 |
+| `cycles-baseline`     | `''`                      | Optional path to a saved `module-cycles` JSON baseline.                                                                                   |
+| `deps-baseline`       | `''`                      | Optional path to a saved `dependency-audit` JSON baseline.                                                                                |
+| `sarif`               | `'true'`                  | Write merged deterministic SARIF 2.1.0 log to `<report-dir>/code-inventory.sarif`.                                                        |
+| `fail-on`             | `''`                      | Comma-separated gates to fail on: `partial`, `blocking-diagnostics`, `boundaries`, `cycles`, `unlisted-deps`, `dev-in-production`, `any`. |
+| `github-token`        | `${{ github.token }}`     | GitHub token for `comment` and `scan-and-comment` modes.                                                                                  |
+| `artifact-name`       | `'code-inventory-report'` | Artifact name shared between `scan` and `comment` modes.                                                                                  |
+| `timeout-minutes`     | `'10'`                    | Timeout in minutes for each `code-inventory` CLI invocation.                                                                              |
 
 ## Outputs
 
-| Output                | Description                                                                       |
-| --------------------- | --------------------------------------------------------------------------------- |
-| `completeness`        | `'complete'` or `'partial'`.                                                      |
-| `changed-symbols`     | Number of changed declarations reported by `--changed-since`.                     |
-| `candidate-tests`     | Number of unique candidate test files affected by changed declarations.           |
-| `boundary-violations` | Number of boundary violations found (after optional baseline filtering).          |
-| `cycles`              | Number of module cycles found (after optional baseline filtering).                |
-| `unlisted-deps`       | Number of unlisted external dependencies found (after optional baseline).         |
-| `dev-in-production`   | Number of devDependencies imported at runtime in production-scoped code.          |
-| `report-dir`          | Path containing `report.json`, `comment.md`, and optional `code-inventory.sarif`. |
-| `sarif-file`          | Path to `code-inventory.sarif` when `sarif: 'true'`, otherwise empty string `''`. |
+| Output                 | Description                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `completeness`         | `'complete'` or `'partial'`.                                                                 |
+| `blocking-diagnostics` | Number of scan-breaking diagnostics (parse errors, unresolved modules, missing files/types). |
+| `changed-symbols`      | Number of changed declarations reported by `--changed-since`.                                |
+| `candidate-tests`      | Number of unique candidate test files affected by changed declarations.                      |
+| `boundary-violations`  | Number of boundary violations found (after optional baseline filtering).                     |
+| `cycles`               | Number of module cycles found (after optional baseline filtering).                           |
+| `unlisted-deps`        | Number of unlisted external dependencies found (after optional baseline).                    |
+| `dev-in-production`    | Number of devDependencies imported at runtime in production-scoped code.                     |
+| `report-dir`           | Path containing `report.json`, `comment.md`, and optional `code-inventory.sarif`.            |
+| `sarif-file`           | Path to `code-inventory.sarif` when `sarif: 'true'`, otherwise empty string `''`.            |
 
 ## License
 

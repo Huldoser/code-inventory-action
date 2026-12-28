@@ -63,7 +63,7 @@ inputs:
     required: false
     default: 'true'
   fail-on:
-    description: Optional comma-separated list of gates to fail the step on (partial, boundaries, cycles, unlisted-deps, dev-in-production, or any).
+    description: Optional comma-separated list of gates to fail the step on (partial, blocking-diagnostics, boundaries, cycles, unlisted-deps, dev-in-production, or any).
     required: false
     default: ''
   github-token:
@@ -83,6 +83,9 @@ outputs:
   completeness:
     description: Analysis completeness ("complete" or "partial").
     value: ${{ steps.run.outputs.completeness }}
+  blocking-diagnostics:
+    description: Number of scan-breaking diagnostics (parse errors, unresolved modules, missing files or type packages) matching code-inventory --strict.
+    value: ${{ steps.run.outputs.blocking-diagnostics }}
   changed-symbols:
     description: Number of changed declarations reported by --changed-since.
     value: ${{ steps.run.outputs.changed-symbols }}

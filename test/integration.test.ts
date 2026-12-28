@@ -267,6 +267,7 @@ describe('end-to-end scan mode via dist/bin.js', () => {
 
     const outputs = parseGitHubOutput(outputFile);
     expect(outputs.completeness).toBe('partial');
+    expect(Number(outputs['blocking-diagnostics'])).toBeGreaterThanOrEqual(1);
     expect(Number(outputs['changed-symbols'])).toBeGreaterThanOrEqual(1);
     expect(outputs['candidate-tests']).toBe('1');
     expect(outputs['boundary-violations']).toBe('1');
@@ -295,17 +296,20 @@ describe('end-to-end scan mode via dist/bin.js', () => {
         INPUT_CHECK_CYCLES: 'true',
         INPUT_CHECK_DEPS: 'true',
         INPUT_SARIF: 'false',
-        INPUT_FAIL_ON: 'partial,boundaries,cycles,unlisted-deps,dev-in-production',
+        INPUT_FAIL_ON: 'partial,blocking-diagnostics,boundaries,cycles,unlisted-deps,dev-in-production',
       },
     });
 
     expect(failRun.status).toBe(1);
-    expect(failRun.stderr).toContain('partial, boundaries, cycles, unlisted-deps, dev-in-production');
+    expect(failRun.stderr).toContain(
+      'partial, blocking-diagnostics, boundaries, cycles, unlisted-deps, dev-in-production',
+    );
     expect(existsSync(join(failReportDir, 'code-inventory.sarif'))).toBe(false);
     const failReport = JSON.parse(readFileSync(join(failReportDir, 'report.json'), 'utf8')) as ActionReport;
     expect(failReport.failOn.failed).toBe(true);
     expect(failReport.failOn.triggered).toEqual([
       'partial',
+      'blocking-diagnostics',
       'boundaries',
       'cycles',
       'unlisted-deps',

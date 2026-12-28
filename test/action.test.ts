@@ -11,6 +11,7 @@ import {
   escapeMarkdown,
   evaluateFailOn,
   extractZipEntries,
+  isBlockingDiagnostic,
   mergeSarifLogs,
   parseBooleanInput,
   parseFailOn,
@@ -155,8 +156,17 @@ describe('input parsing', () => {
     expect(() => parseTimeoutMinutes('0')).toThrow(/Invalid timeout-minutes/);
     expect(() => parseTimeoutMinutes('abc')).toThrow(/Invalid timeout-minutes/);
 
-    expect(parseFailOn('boundaries, cycles , boundaries')).toEqual(['boundaries', 'cycles']);
+    expect(parseFailOn('boundaries, cycles , blocking-diagnostics , boundaries')).toEqual([
+      'boundaries',
+      'cycles',
+      'blocking-diagnostics',
+    ]);
     expect(() => parseFailOn('boundaries,unknown-gate')).toThrow(/Invalid fail-on gate/);
+    expect(isBlockingDiagnostic('unresolved-module')).toBe(true);
+    expect(isBlockingDiagnostic('TS1005')).toBe(true);
+    expect(isBlockingDiagnostic('unresolved-call')).toBe(false);
+    expect(isBlockingDiagnostic('typecheck-skipped')).toBe(false);
+    expect(isBlockingDiagnostic('TS2322')).toBe(false);
 
     expect(() => parseInputs({ INPUT_CONFIG: 'custom.json', INPUT_NO_CONFIG: 'true' })).toThrow(/cannot be combined/);
   });
@@ -214,6 +224,30 @@ describe('fail-on evaluation', () => {
     expect(evaluateFailOn(['any'], cleanSummary)).toMatchObject({
       failed: false,
       triggered: [],
+    });
+
+    // blocking-diagnostics passes on partial scans with only non-blocking diagnostics (e.g. unresolved-call)
+    expect(
+      evaluateFailOn(['blocking-diagnostics'], {
+        ...cleanSummary,
+        completeness: 'partial',
+        diagnostics: 12,
+        blockingDiagnostics: 0,
+      }),
+    ).toMatchObject({
+      failed: false,
+      triggered: [],
+    });
+    expect(
+      evaluateFailOn(['blocking-diagnostics'], {
+        ...cleanSummary,
+        completeness: 'partial',
+        diagnostics: 12,
+        blockingDiagnostics: 2,
+      }),
+    ).toMatchObject({
+      failed: true,
+      triggered: ['blocking-diagnostics'],
     });
   });
 });

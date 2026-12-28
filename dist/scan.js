@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { evaluateFailOn, renderCommentMarkdown, } from "./comment.js";
+import { evaluateFailOn, isBlockingDiagnostic, renderCommentMarkdown, } from "./comment.js";
 import { readGitHubEvent, writeGitHubOutputs, writeGitHubSummary } from "./github.js";
 import { mergeSarifLogs } from "./sarif.js";
 const require = createRequire(import.meta.url);
@@ -306,9 +306,11 @@ export function runScan(inputs, env) {
             sarifFile = join(reportDir, 'code-inventory.sarif');
             writeFileSync(sarifFile, JSON.stringify(mergedSarif, null, 2) + '\n', 'utf8');
         }
+        const blockingDiagnostics = inventory.diagnostics.filter((d) => isBlockingDiagnostic(d.code)).length;
         const summary = {
             completeness: inventory.completeness,
             diagnostics: inventory.diagnostics.length,
+            blockingDiagnostics,
             changedSymbols: changedSymbols.length,
             candidateTests: candidateTestsCount,
             boundaryViolations: boundaryViolations.length,
@@ -364,6 +366,7 @@ export function runScan(inputs, env) {
         writeFileSync(join(reportDir, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
         writeGitHubOutputs(env.githubOutput, {
             completeness: summary.completeness,
+            'blocking-diagnostics': String(summary.blockingDiagnostics ?? 0),
             'changed-symbols': String(summary.changedSymbols),
             'candidate-tests': String(summary.candidateTests),
             'boundary-violations': String(summary.boundaryViolations),
