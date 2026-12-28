@@ -1,5 +1,11 @@
 # code-inventory-action
 
+## 0.2.0
+
+### Minor Changes
+
+- [#6](https://github.com/Huldoser/code-inventory-action/pull/6) [`ea55cba`](https://github.com/Huldoser/code-inventory-action/commit/ea55cbaa263b20d59679d8c60b177290df7cd7fb) - Upgrade the bundled `code-inventory` CLI from `0.10.0` to `0.11.0`, bringing indirect and polymorphic call resolution (`dispatch: 'possible'`) in PR change-impact analysis, improved CJS/`baseUrl`/aliased-asset resolution, faster report generation on large projects, and cleaner findings that omit anonymous functions and external-contract members.
+
 ## 0.1.1
 
 ### Patch Changes

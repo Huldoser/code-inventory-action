@@ -3,5 +3,9 @@
   "changelog": ["@changesets/changelog-github", { "repo": "Huldoser/code-inventory-action", "disableThanks": true }],
   "commit": false,
   "access": "public",
-  "baseBranch": "main"
+  "baseBranch": "main",
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  }
 }
