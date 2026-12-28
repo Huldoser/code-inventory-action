@@ -5,12 +5,50 @@ export const STICKY_MARKER = '<!-- code-inventory-action -->';
 export const MAX_COMMENT_LENGTH = 65_536;
 export const VALID_FAIL_GATES = [
     'partial',
+    'blocking-diagnostics',
     'boundaries',
     'cycles',
     'unlisted-deps',
     'dev-in-production',
     'any',
 ];
+const EXPECTED_DIAGNOSTIC_CODES = new Set([
+    'unresolved-call',
+    'mutable-binding',
+    'accessor-dispatch',
+    'dispatch-limit',
+    'dynamic-module',
+    'typecheck-skipped',
+]);
+const MISSING_INPUT_CODES = new Set([
+    'TS2318',
+    'TS2688',
+    'TS2875',
+    'TS5012',
+    'TS5014',
+    'TS5083',
+    'TS6053',
+    'TS18000',
+    'TS18001',
+    'TS18002',
+    'TS18003',
+]);
+const SYNTAX_ERROR_NUMBERS = new Set([
+    1002, 1003, 1005, 1007, 1010, 1011, 1012, 1034, 1068, 1069, 1109, 1110, 1121, 1124, 1125, 1126, 1127, 1128, 1129,
+    1130, 1131, 1132, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1142, 1144, 1145, 1146, 1160, 1161, 1177, 1178, 1179,
+    1180, 1181, 1185, 1198, 1199, 1209, 1260, 1327, 1328, 1351, 1352, 1353, 1357, 1359, 1369, 1381, 1382, 1385, 1386,
+    1387, 1388, 1389, 1390, 1433, 1434, 1435, 1436, 1437, 1438, 1439, 1440, 1441, 1442, 1443, 1472, 1477, 1478, 1487,
+    1488, 1489, 1490, 2657, 2809, 5092, 6188, 6189, 17002, 17006, 17007, 17008, 17014, 17015, 17021, 18026, 18030,
+]);
+/**
+ * Tell whether a diagnostic code means the scan itself is broken (parse errors, unresolved modules, missing files or
+ * type packages), matching `code-inventory --strict`.
+ */
+export function isBlockingDiagnostic(code) {
+    if (EXPECTED_DIAGNOSTIC_CODES.has(code))
+        return false;
+    return !code.startsWith('TS') || MISSING_INPUT_CODES.has(code) || SYNTAX_ERROR_NUMBERS.has(Number(code.slice(2)));
+}
 const VALID_GATE_SET = new Set(VALID_FAIL_GATES);
 /** Parse a comma-separated fail-on input string into validated unique gates. */
 export function parseFailOn(raw) {
@@ -43,6 +81,11 @@ export function evaluateFailOn(gates, summary) {
     if (has('partial') && summary.completeness === 'partial') {
         triggered.push('partial');
         reasons.push(`analysis completeness is partial (${summary.diagnostics} diagnostics)`);
+    }
+    const blocking = summary.blockingDiagnostics ?? 0;
+    if (has('blocking-diagnostics') && blocking > 0) {
+        triggered.push('blocking-diagnostics');
+        reasons.push(`${blocking} blocking ${blocking === 1 ? 'diagnostic' : 'diagnostics'} found`);
     }
     if (has('boundaries') && summary.boundaryViolations > 0) {
         triggered.push('boundaries');
@@ -105,12 +148,13 @@ const MAX_ITEMS_SHOWN = 50;
 /** Render a unified sticky pull request comment in GitHub Flavored Markdown. */
 export function renderCommentMarkdown(input) {
     const lines = [STICKY_MARKER, '## Code changes by code-inventory', ''];
+    const blockingSuffix = input.summary.blockingDiagnostics !== undefined ? `, ${input.summary.blockingDiagnostics} blocking` : '';
     const rows = [
         [
             'Analysis',
             input.summary.completeness === 'complete'
                 ? 'complete (0 diagnostics)'
-                : `partial (${input.summary.diagnostics} ${input.summary.diagnostics === 1 ? 'diagnostic' : 'diagnostics'})`,
+                : `partial (${input.summary.diagnostics} ${input.summary.diagnostics === 1 ? 'diagnostic' : 'diagnostics'}${blockingSuffix})`,
         ],
     ];
     if (input.checks.changeImpact) {
@@ -213,13 +257,19 @@ export function renderCommentMarkdown(input) {
         lines.push('', '</details>');
     }
     if (input.diagnostics.length > 0) {
-        lines.push('', '<details>', `<summary>Diagnostics (${input.diagnostics.length})</summary>`, '');
-        for (const diag of input.diagnostics.slice(0, MAX_ITEMS_SHOWN)) {
+        const blockingList = input.diagnostics.filter((diag) => isBlockingDiagnostic(diag.code));
+        const ordered = [...blockingList, ...input.diagnostics.filter((diag) => !isBlockingDiagnostic(diag.code))];
+        const summaryLabel = blockingList.length > 0
+            ? `Diagnostics (${input.diagnostics.length}, ${blockingList.length} blocking)`
+            : `Diagnostics (${input.diagnostics.length})`;
+        lines.push('', '<details>', `<summary>${summaryLabel}</summary>`, '');
+        for (const diag of ordered.slice(0, MAX_ITEMS_SHOWN)) {
             const at = diag.file ? ` at ${escapeMarkdown(diag.file)}${diag.line ? `:${diag.line}` : ''}` : '';
-            lines.push(`- ${escapeMarkdown(diag.code)}${at}: ${escapeMarkdown(diag.message)}`);
+            const prefix = isBlockingDiagnostic(diag.code) ? '[blocking] ' : '';
+            lines.push(`- ${prefix}${escapeMarkdown(diag.code)}${at}: ${escapeMarkdown(diag.message)}`);
         }
-        if (input.diagnostics.length > MAX_ITEMS_SHOWN) {
-            lines.push(`- _...and ${input.diagnostics.length - MAX_ITEMS_SHOWN} more diagnostics._`);
+        if (ordered.length > MAX_ITEMS_SHOWN) {
+            lines.push(`- _...and ${ordered.length - MAX_ITEMS_SHOWN} more diagnostics._`);
         }
         lines.push('', '</details>');
     }

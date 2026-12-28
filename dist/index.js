@@ -141,7 +141,7 @@ export async function runAction(env, options = {}) {
         failed: false,
     };
 }
-export { MAX_COMMENT_LENGTH, STICKY_MARKER, VALID_FAIL_GATES, ensureStickyMarker, escapeMarkdown, evaluateFailOn, parseFailOn, renderCommentMarkdown, runComment, truncateComment, } from "./comment.js";
+export { MAX_COMMENT_LENGTH, STICKY_MARKER, VALID_FAIL_GATES, ensureStickyMarker, escapeMarkdown, evaluateFailOn, isBlockingDiagnostic, parseFailOn, renderCommentMarkdown, runComment, truncateComment, } from "./comment.js";
 export { downloadArtifactFiles, extractZipEntries, parseRepository, readGitHubEvent, upsertStickyComment, writeGitHubOutputs, writeGitHubSummary, } from "./github.js";
 export { mergeSarifLogs } from "./sarif.js";
 export { resolveCodeInventoryBin, runScan } from "./scan.js";

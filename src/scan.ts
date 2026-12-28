@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import {
   evaluateFailOn,
+  isBlockingDiagnostic,
   renderCommentMarkdown,
   type ActionReport,
   type BoundaryViolationDetail,
@@ -461,9 +462,11 @@ export function runScan(inputs: ScanInputs, env: ScanEnvironment): ActionReport 
       writeFileSync(sarifFile, JSON.stringify(mergedSarif, null, 2) + '\n', 'utf8');
     }
 
+    const blockingDiagnostics = inventory.diagnostics.filter((d) => isBlockingDiagnostic(d.code)).length;
     const summary: ReportSummary = {
       completeness: inventory.completeness,
       diagnostics: inventory.diagnostics.length,
+      blockingDiagnostics,
       changedSymbols: changedSymbols.length,
       candidateTests: candidateTestsCount,
       boundaryViolations: boundaryViolations.length,
@@ -525,6 +528,7 @@ export function runScan(inputs: ScanInputs, env: ScanEnvironment): ActionReport 
 
     writeGitHubOutputs(env.githubOutput, {
       completeness: summary.completeness,
+      'blocking-diagnostics': String(summary.blockingDiagnostics ?? 0),
       'changed-symbols': String(summary.changedSymbols),
       'candidate-tests': String(summary.candidateTests),
       'boundary-violations': String(summary.boundaryViolations),

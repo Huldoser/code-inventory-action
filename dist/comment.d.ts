@@ -1,11 +1,17 @@
 import { type UpsertCommentResult } from './github.ts';
 export declare const STICKY_MARKER = "<!-- code-inventory-action -->";
 export declare const MAX_COMMENT_LENGTH = 65536;
-export declare const VALID_FAIL_GATES: readonly ["partial", "boundaries", "cycles", "unlisted-deps", "dev-in-production", "any"];
+export declare const VALID_FAIL_GATES: readonly ["partial", "blocking-diagnostics", "boundaries", "cycles", "unlisted-deps", "dev-in-production", "any"];
 export type FailGate = (typeof VALID_FAIL_GATES)[number];
+/**
+ * Tell whether a diagnostic code means the scan itself is broken (parse errors, unresolved modules, missing files or
+ * type packages), matching `code-inventory --strict`.
+ */
+export declare function isBlockingDiagnostic(code: string): boolean;
 export interface ReportSummary {
     completeness: 'complete' | 'partial';
     diagnostics: number;
+    blockingDiagnostics?: number;
     changedSymbols: number;
     candidateTests: number;
     boundaryViolations: number;

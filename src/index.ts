@@ -198,6 +198,7 @@ export {
   ensureStickyMarker,
   escapeMarkdown,
   evaluateFailOn,
+  isBlockingDiagnostic,
   parseFailOn,
   renderCommentMarkdown,
   runComment,
